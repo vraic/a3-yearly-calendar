@@ -3,6 +3,7 @@
 require 'date'
 require 'optparse'
 require 'prawn'
+require 'yaml'
 
 module A3Calendar
   WEEKDAYS = %w[Sun Mon Tue Wed Thu Fri Sat].freeze
@@ -29,25 +30,125 @@ module A3Calendar
     end
   end
 
+  module EventData
+    IMAGE_EXTENSIONS = %w[.jpg .jpeg .png].freeze
+    EVENT_KEYS = %w[start_date end_date text icon].freeze
+
+    module_function
+
+    def load(path:, year:)
+      explicit_path = !path.nil?
+      source_path = path || 'events.yml'
+      return {} unless explicit_path || File.file?(source_path)
+      raise ArgumentError, "Events file not found: #{source_path}" unless File.file?(source_path)
+
+      document = YAML.safe_load_file(source_path, permitted_classes: [Date], aliases: false)
+      unless document.is_a?(Hash) && document.keys == ['events'] && document['events'].is_a?(Array)
+        raise ArgumentError, "Invalid events file #{source_path}: expected an events list"
+      end
+
+      events_by_date = Hash.new { |events, date| events[date] = [] }
+      base_directory = File.dirname(File.expand_path(source_path))
+      document['events'].each_with_index do |event, index|
+        event_description = "Event #{index + 1} in #{source_path}"
+        validate_event!(event, event_description)
+        dates = event_dates(event, year, event_description)
+        indicator = event_indicator(event, base_directory, event_description)
+        dates.each { |date| events_by_date[date] << indicator }
+      end
+      events_by_date
+    rescue Psych::Exception => e
+      raise ArgumentError, "Unable to parse events file #{source_path}: #{e.message}"
+    end
+
+    def validate_event!(event, description)
+      raise ArgumentError, "#{description} must be a mapping" unless event.is_a?(Hash)
+
+      unknown_keys = event.keys - EVENT_KEYS
+      raise ArgumentError, "#{description} has unknown fields: #{unknown_keys.join(', ')}" unless unknown_keys.empty?
+
+      unless event.key?('start_date') && event.key?('end_date')
+        raise ArgumentError, "#{description} must have both start_date and end_date"
+      end
+
+      indicators = %w[text icon].select { |key| event.key?(key) }
+      raise ArgumentError, "#{description} must have exactly one of text or icon" unless indicators.length == 1
+    end
+
+    def event_dates(event, year, description)
+      start_date = parse_date(event['start_date'], description)
+      end_date = parse_date(event['end_date'], description)
+      raise ArgumentError, "#{description} end date must not precede its start date" if end_date < start_date
+
+      first_day = [start_date, Date.new(year, 1, 1, Date::GREGORIAN)].max
+      last_day = [end_date, Date.new(year, 12, 31, Date::GREGORIAN)].min
+      return [] if last_day < first_day
+
+      (first_day..last_day).to_a
+    end
+
+    def parse_date(value, description)
+      date = if value.is_a?(Date)
+               Date.new(value.year, value.month, value.day, Date::GREGORIAN)
+             elsif value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+               parsed = Date.iso8601(value)
+               Date.new(parsed.year, parsed.month, parsed.day, Date::GREGORIAN)
+             else
+               raise ArgumentError, "#{description} dates must use YYYY-MM-DD format"
+             end
+      raise ArgumentError, "#{description} dates must be between years 0001 and 9999" unless (1..9999).cover?(date.year)
+
+      date
+    rescue Date::Error
+      raise ArgumentError, "#{description} contains an invalid date"
+    end
+
+    def event_indicator(event, base_directory, description)
+      if event.key?('text')
+        text = event['text']
+        raise ArgumentError, "#{description} text must be a non-empty string" unless text.is_a?(String) && !text.strip.empty?
+
+        { text: text }
+      else
+        icon = event['icon']
+        unless icon.is_a?(String) && !icon.strip.empty? && IMAGE_EXTENSIONS.include?(File.extname(icon).downcase)
+          raise ArgumentError, "#{description} icon must be a PNG or JPEG path"
+        end
+
+        icon_path = File.expand_path(icon, base_directory)
+        raise ArgumentError, "#{description} icon not found: #{icon_path}" unless File.file?(icon_path)
+
+        begin
+          Prawn::Document.new.build_image_object(icon_path)
+        rescue StandardError => e
+          raise ArgumentError, "Unable to read #{description.downcase} icon #{icon_path}: #{e.message}"
+        end
+        { icon: icon_path }
+      end
+    end
+  end
+
   class Generator
     MARGIN = 34.0
     IMAGE_EXTENSIONS = %w[.jpg .jpeg .png].freeze
 
-    def initialize(year:, start_day:, images_dir: 'images', output_path: nil)
+    def initialize(year:, start_day:, images_dir: 'images', events_path: nil, output_path: nil)
       @year = year
       @start_day = start_day
       @images_dir = images_dir
+      @events_path = events_path
       @output_path = output_path || "calendar-#{year}.pdf"
       CalendarGrid.weeks(year: year, month: 1, start_day: start_day)
     end
 
     def generate
+      events = EventData.load(path: @events_path, year: @year)
       pdf = Prawn::Document.new(page_size: 'A3', page_layout: :portrait, margin: 0,
                                 info: { Title: "#{@year} Calendar" })
       1.upto(12) do |month|
         pdf.start_new_page unless month == 1
         draw_montage(pdf, month)
-        draw_calendar(pdf, month)
+        draw_calendar(pdf, month, events)
       end
       pdf.render_file(@output_path)
       @output_path
@@ -121,7 +222,7 @@ module A3Calendar
       raise ArgumentError, "Unable to read image #{path}: #{e.message}"
     end
 
-    def draw_calendar(pdf, month)
+    def draw_calendar(pdf, month, events)
       width = pdf.bounds.width - 2 * MARGIN
       top = pdf.bounds.height / 2.0 - 12
       pdf.fill_color '272B2D'
@@ -161,9 +262,57 @@ module A3Calendar
         week.each_with_index do |day, column|
           next unless day
 
-          pdf.text_box day.to_s, at: [MARGIN + column * column_width + 9, grid_top - row * row_height - 8],
+          cell_x = MARGIN + column * column_width
+          cell_top = grid_top - row * row_height
+          pdf.text_box day.to_s, at: [cell_x + 9, cell_top - 8],
                        width: column_width - 18, height: 20, size: 12
+          date = Date.new(@year, month, day, Date::GREGORIAN)
+          draw_day_events(pdf, events[date] || [], date, cell_x, cell_top, column_width, row_height)
         end
+      end
+    end
+
+    def draw_day_events(pdf, events, date, cell_x, cell_top, cell_width, cell_height)
+      text = events.filter_map { |event| event[:text] }.join("\n")
+      draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height) unless text.empty?
+
+      icons = events.filter_map { |event| event[:icon] }
+      draw_event_icons(pdf, icons, date, cell_x, cell_top, cell_width, cell_height) unless icons.empty?
+    end
+
+    def draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height)
+      text_width = cell_width - 10
+      text_top = cell_top - 29
+      text_height = cell_height - 32
+      required_height = pdf.height_of(text, width: text_width, size: 7, leading: 1)
+      if text_height <= 0 || required_height > text_height
+        raise ArgumentError, "Event text for #{date.iso8601} does not fit in its day cell"
+      end
+
+      pdf.fill_color '4E5B58'
+      pdf.text_box text, at: [cell_x + 5, text_top], width: text_width, height: text_height,
+                   size: 7, leading: 1
+      pdf.fill_color '303737'
+    end
+
+    def draw_event_icons(pdf, icons, date, cell_x, cell_top, cell_width, cell_height)
+      quadrant_width = cell_width / 4.0
+      quadrant_height = cell_height / 4.0
+      icon_size = [12.0, quadrant_width, quadrant_height].min
+      gap = 2.0
+      columns = ((quadrant_width + gap) / (icon_size + gap)).floor
+      rows = ((quadrant_height + gap) / (icon_size + gap)).floor
+      capacity = columns * rows
+      if icons.length > capacity
+        raise ArgumentError, "Too many event icons for #{date.iso8601} day cell (maximum #{capacity})"
+      end
+
+      icons.each_with_index do |path, index|
+        column = index % columns
+        row = index / columns
+        x = cell_x + cell_width * 0.75 + column * (icon_size + gap)
+        top = cell_top - row * (icon_size + gap)
+        pdf.image path, at: [x, top], fit: [icon_size, icon_size]
       end
     end
   end
@@ -179,6 +328,9 @@ module A3Calendar
         end
         opts.on('--images-dir DIRECTORY', 'Image root directory (default: images)') do |directory|
           options[:images_dir] = directory
+        end
+        opts.on('--events FILE', 'Event data YAML file (default: events.yml if present)') do |path|
+          options[:events_path] = path
         end
         opts.on('--output FILE', 'Output PDF path (default: calendar-YYYY.pdf)') do |path|
           options[:output_path] = path

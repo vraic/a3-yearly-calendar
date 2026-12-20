@@ -1,0 +1,4 @@
+# Use the same start_date and end_date for a single-day event.
+events: [
+
+]

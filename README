@@ -27,26 +27,49 @@ ends at the midpoint. Photos have narrow separators between tiles but no outer
 padding or border. All images in each month's folder are used. Missing or empty
 folders still produce a calendar page with a full-size blank montage area.
 
+## Events
+
+Edit `events.yml` in the current directory to add day indicators. Dates
+use the `YYYY-MM-DD` format. Every entry needs `start_date` and `end_date`.
+Use the same value for both fields for single-day events. Each entry also
+requires `text` or `icon`:
+
+```yaml
+events:
+  - start_date: 2026-04-15
+    end_date: 2026-04-15
+    text: Birthday
+  - start_date: 2026-12-24
+    end_date: 2027-01-02
+    text: Christmas holidays
+  - start_date: 2026-08-08
+    end_date: 2026-08-08
+    icon: icons/birthday.png
+```
+
+Icons must be PNG or JPEG files and be relative to the YAML file.
+Icons appear in the upper-right quarter of the day cell and text appears below
+the date.
+
 ## Generate a calendar
 
 ```sh
 bundle exec ruby a3_calendar.rb --year 2026 --start mon
+bundle exec ruby a3_calendar.rb --year 2026 --start mon --events data/events.yml
 ```
 
 This writes `calendar-2026.pdf` in the current directory. `--start` accepts
-`sun`, `mon`, `tue`, `wed`, `thu`, `fri`, or `sat` (default: `mon`). Years
-from 1 through 9999 are supported. Paths are relative to the current working
-directory. Optional flags:
+`sun`, `mon`, `tue`, `wed`, `thu`, `fri`, or `sat` (default: `mon`). Optional flags:
 
 ```sh
 bundle exec ruby a3_calendar.rb --year 2026 --start sun --images-dir photos --output my-calendar.pdf
+bundle exec ruby a3_calendar.rb --year 2026 --events data/events.yml
 bundle exec ruby a3_calendar.rb --help
 ```
 
 ## Tests
 
-The test suite uses Minitest, Capybara, and PDF::Reader. Layout checks inspect
-drawing operations in the generated PDF and do not require Poppler.
+The test suite uses Minitest, Capybara, and PDF::Reader.
 
 ```sh
 ruby -Itest test/test_a3_calendar.rb
