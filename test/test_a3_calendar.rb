@@ -116,45 +116,62 @@ class A3CalendarTest < Minitest::Test
   end
 
   def test_single_image_montage_reaches_top_and_side_edges
-    with_first_page_svg(image_count: 1) do |svg|
-      clip_paths = montage_clip_paths(svg)
+    with_first_page_layout(image_count: 1) do |layout, page|
+      clip_paths = layout.all(:css, 'div[data-kind="image-clip"]')
 
       assert_equal 1, clip_paths.length
-      assert_bounds(path_bounds(clip_paths.first), left: 0, top: 0, right: 841.89, bottom: 595.275)
+      assert_rect_bounds(rect_bounds(clip_paths.first), left: 0, bottom: page.height / 2,
+                         right: page.width, top: page.height)
     end
   end
 
   def test_uneven_image_rows_fill_the_montage_and_only_have_internal_separators
-    with_first_page_svg(image_count: 5) do |svg|
-      clip_paths = montage_clip_paths(svg)
-      bounds = clip_paths.map { |path| path_bounds(path) }
-      separators = svg.all(:css, 'path[stroke="rgb(100%, 100%, 100%)"]')
+    with_first_page_layout(image_count: 5) do |layout, page|
+      clip_paths = layout.all(:css, 'div[data-kind="image-clip"]')
+      bounds = clip_paths.map { |clip_path| rect_bounds(clip_path) }
+      separators = layout.all(:css, 'div[data-kind="separator"]')
 
       assert_equal 5, bounds.length
       assert_in_delta 0, bounds.map(&:first).min, 1
-      assert_in_delta 841.89, bounds.map { |box| box[2] }.max, 1
-      assert_in_delta 0, bounds.map { |box| box[1] }.min, 1
-      assert_in_delta 595.275, bounds.map { |box| box[3] }.max, 1
+      assert_in_delta page.width, bounds.map { |box| box[2] }.max, 1
+      assert_in_delta page.height / 2, bounds.map { |box| box[1] }.min, 1
+      assert_in_delta page.height, bounds.map { |box| box[3] }.max, 1
       assert_equal 4, separators.length
       separators.each do |separator|
-        left, top, right, bottom = path_bounds(separator)
-        vertical = (left - right).abs < 0.1
-        horizontal = (top - bottom).abs < 0.1
+        x1 = separator['data-x1'].to_f
+        y1 = separator['data-y1'].to_f
+        x2 = separator['data-x2'].to_f
+        y2 = separator['data-y2'].to_f
+        vertical = (x1 - x2).abs < 0.1
+        horizontal = (y1 - y2).abs < 0.1
 
         assert vertical || horizontal
-        assert left > 0 if vertical
-        assert right < 841.89 if vertical
-        assert top > 0 if horizontal
-        assert bottom < 595.275 if horizontal
+        if vertical
+          assert_operator x1, :>, 0
+          assert_operator x1, :<, page.width
+          assert_operator [y1, y2].min, :>=, page.height / 2
+          assert_operator [y1, y2].max, :<=, page.height
+        else
+          assert_operator y1, :>, page.height / 2
+          assert_operator y1, :<, page.height
+          assert_in_delta 0, [x1, x2].min, 0.1
+          assert_in_delta page.width, [x1, x2].max, 0.1
+        end
       end
     end
   end
 
   def test_empty_month_has_a_full_size_montage_backdrop
-    with_first_page_svg(image_count: 0) do |svg|
-      background = svg.find('path[fill="rgb(94.900513%, 94.509888%, 92.939758%)"]')
+    with_first_page_layout(image_count: 0) do |layout, page|
+      background = layout.all(:css, 'div[data-kind="filled-rectangle"]').find do |rectangle|
+        bounds = rect_bounds(rectangle)
+        (bounds[0]).abs < 1 && (bounds[1] - page.height / 2).abs < 1 &&
+          (bounds[2] - page.width).abs < 1 && (bounds[3] - page.height).abs < 1
+      end
 
-      assert_bounds(path_bounds(background), left: 0, top: 0, right: 841.89, bottom: 595.275)
+      refute_nil background
+      assert_rect_bounds(rect_bounds(background), left: 0, bottom: page.height / 2,
+                         right: page.width, top: page.height)
     end
   end
 
@@ -200,7 +217,7 @@ class A3CalendarTest < Minitest::Test
 
   private
 
-  def with_first_page_svg(image_count:)
+  def with_first_page_layout(image_count:)
     Dir.mktmpdir do |directory|
       month_dir = File.join(directory, 'images', '2026', '01')
       FileUtils.mkdir_p(month_dir)
@@ -208,43 +225,123 @@ class A3CalendarTest < Minitest::Test
         File.binwrite(File.join(month_dir, "photo-#{index}.jpg"), JPEG_DATA)
       end
       pdf_path = File.join(directory, 'calendar.pdf')
-      svg_path = File.join(directory, 'first-page')
       A3Calendar::Generator.new(
         year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: pdf_path
       ).generate
 
-      assert system('pdftocairo', '-f', '1', '-l', '1', '-svg', pdf_path, svg_path,
-                    out: File::NULL, err: File::NULL)
-      yield Capybara.string(File.read(svg_path))
+      page = PDF::Reader.new(pdf_path).pages.first
+      operations = PDFOperationCollector.new.tap { |collector| page.walk(collector) }.operations
+      yield Capybara.string(layout_markup(operations)), page
     end
   end
 
-  def path_bounds(path)
-    coordinates = path['d'].scan(/-?\d+(?:\.\d+)?/).map(&:to_f).each_slice(2).to_a
-    matrix = path['transform']&.scan(/-?\d+(?:\.\d+)?/)&.map(&:to_f)
-    coordinates.map do |x, y|
-      if matrix
-        [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]]
-      else
-        [x, y]
+  def layout_markup(operations)
+    elements = image_clip_rectangles(operations).map do |rectangle|
+      rectangle_element('image-clip', rectangle)
+    end
+    elements += separator_lines(operations).map do |line|
+      data_element('separator', x1: line[0][0], y1: line[0][1], x2: line[1][0], y2: line[1][1])
+    end
+    elements += filled_rectangles(operations).map do |rectangle|
+      rectangle_element('filled-rectangle', rectangle)
+    end
+    "<main>#{elements.join}</main>"
+  end
+
+  def image_clip_rectangles(operations)
+    operations.each_with_index.filter_map do |(name, _arguments), index|
+      next unless name == :set_clipping_path_with_nonzero
+
+      rectangle = operations[index - 1]
+      next unless rectangle&.first == :append_rectangle
+
+      following_operations = operations[(index + 1)..].take_while do |operation, _args|
+        operation != :restore_graphics_state
       end
-    end.then do |points|
-      [points.map(&:first).min, points.map(&:last).min,
-       points.map(&:first).max, points.map(&:last).max]
+      rectangle.last if following_operations.any? { |operation, _args| operation == :invoke_xobject }
     end
   end
 
-  def montage_clip_paths(svg)
-    svg.all(:xpath, '//*[local-name()="clippath"]/*[local-name()="path"]').drop(1).select do |path|
-      bounds = path_bounds(path)
-      bounds[3] - bounds[1] > 10
+  def separator_lines(operations)
+    stroke_color = nil
+    line_width = nil
+    path_points = []
+    lines = []
+    operations.each do |name, arguments|
+      case name
+      when :set_color_for_stroking_and_special
+        stroke_color = arguments
+      when :set_line_width
+        line_width = arguments.first
+      when :begin_new_subpath
+        path_points = [arguments]
+      when :append_line
+        path_points << arguments
+      when :stroke_path
+        if line_width == 2 && stroke_color == [1.0, 1.0, 1.0] && path_points.length == 2
+          lines << path_points
+        end
+        path_points = []
+      end
     end
+    lines
   end
 
-  def assert_bounds(bounds, left:, top:, right:, bottom:, tolerance: 1)
+  def filled_rectangles(operations)
+    current_rectangle = nil
+    rectangles = []
+    operations.each do |name, arguments|
+      case name
+      when :append_rectangle
+        current_rectangle = arguments
+      when :fill_path_with_nonzero
+        rectangles << current_rectangle if current_rectangle
+        current_rectangle = nil
+      when :set_clipping_path_with_nonzero, :begin_new_subpath, :append_line, :stroke_path
+        current_rectangle = nil
+      end
+    end
+    rectangles
+  end
+
+  def rectangle_element(kind, rectangle)
+    x, y, width, height = rectangle
+    data_element(kind, x: x, y: y, width: width, height: height)
+  end
+
+  def data_element(kind, attributes)
+    data_attributes = attributes.map { |name, value| "data-#{name}=\"#{value}\"" }.join(' ')
+    "<div data-kind=\"#{kind}\" #{data_attributes}></div>"
+  end
+
+  def rect_bounds(rectangle)
+    x = rectangle['data-x'].to_f
+    y = rectangle['data-y'].to_f
+    width = rectangle['data-width'].to_f
+    height = rectangle['data-height'].to_f
+    [x, y, x + width, y + height]
+  end
+
+  def assert_rect_bounds(bounds, left:, bottom:, right:, top:, tolerance: 1)
     assert_in_delta left, bounds[0], tolerance
-    assert_in_delta top, bounds[1], tolerance
     assert_in_delta right, bounds[2], tolerance
-    assert_in_delta bottom, bounds[3], tolerance
+    assert_in_delta bottom, bounds[1], tolerance
+    assert_in_delta top, bounds[3], tolerance
+  end
+end
+
+class PDFOperationCollector
+  attr_reader :operations
+
+  def initialize
+    @operations = []
+  end
+
+  def method_missing(name, *arguments)
+    @operations << [name, arguments]
+  end
+
+  def respond_to_missing?(_name, _include_private = false)
+    true
   end
 end
