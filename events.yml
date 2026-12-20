@@ -1,4 +1,7 @@
-# Use the same start_date and end_date for a single-day event.
-events: [
-
-]
+events:
+  - start_date: '2027-01-01'
+    end_date: '2027-01-01'
+    text: Test event
+  - start_date: '2027-01-01'
+    end_date: '2027-01-07'
+    text: Test multi-day event

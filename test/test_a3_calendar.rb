@@ -51,7 +51,7 @@ class A3CalendarTest < Minitest::Test
   def test_cli_reports_invalid_start_day
     error = StringIO.new
 
-    status = A3Calendar::CLI.run(['--year', '2026', '--start', 'funday'], output: StringIO.new, error: error)
+    status = A3Calendar::CLI.run(['--year', '2027', '--start', 'funday'], output: StringIO.new, error: error)
 
     refute_equal 0, status
     assert_match(/start day/i, error.string)
@@ -67,7 +67,7 @@ class A3CalendarTest < Minitest::Test
   end
 
   def test_cli_rejects_invalid_year_and_unknown_arguments
-    [['--year', '0'], ['--year', '2026', 'extra']].each do |arguments|
+    [['--year', '0'], ['--year', '2027', 'extra']].each do |arguments|
       error = StringIO.new
 
       refute_equal 0, A3Calendar::CLI.run(arguments, output: StringIO.new, error: error)
@@ -96,7 +96,7 @@ class A3CalendarTest < Minitest::Test
 
   def test_png_and_jpeg_month_images_are_embedded
     Dir.mktmpdir do |directory|
-      month_dir = File.join(directory, 'images', '2026', '01')
+      month_dir = File.join(directory, 'images', '2027', '01')
       FileUtils.mkdir_p(month_dir)
       File.binwrite(File.join(month_dir, 'one.png'), Base64.decode64(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+9WQAAAAASUVORK5CYII='
@@ -177,7 +177,7 @@ class A3CalendarTest < Minitest::Test
 
   def test_bad_image_produces_a_useful_cli_error_without_an_output_file
     Dir.mktmpdir do |directory|
-      month_dir = File.join(directory, 'images', '2026', '01')
+      month_dir = File.join(directory, 'images', '2027', '01')
       FileUtils.mkdir_p(month_dir)
       image_path = File.join(month_dir, 'broken.jpg')
       File.write(image_path, 'not a JPEG')
@@ -185,7 +185,7 @@ class A3CalendarTest < Minitest::Test
       error = StringIO.new
 
       status = A3Calendar::CLI.run(
-        ['--year', '2026', '--images-dir', File.join(directory, 'images'), '--output', output_path],
+        ['--year', '2027', '--images-dir', File.join(directory, 'images'), '--output', output_path],
         output: StringIO.new, error: error
       )
 
@@ -220,11 +220,11 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             text: Birthday
-          - start_date: 2026-01-31
-            end_date: 2026-02-01
+          - start_date: 2027-01-31
+            end_date: 2027-02-01
             text: Winter break
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -247,8 +247,8 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: '2026-01-02'
-            end_date: '2026-01-02'
+          - start_date: '2027-01-02'
+            end_date: '2027-01-02'
             text: Quoted single day
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -267,8 +267,8 @@ class A3CalendarTest < Minitest::Test
   def test_event_schema_requires_both_start_and_end_dates
     Dir.mktmpdir do |directory|
       [
-        "events:\n  - start_date: 2026-01-02\n    text: Missing end\n",
-        "events:\n  - end_date: 2026-01-02\n    text: Missing start\n"
+        "events:\n  - start_date: 2027-01-02\n    text: Missing end\n",
+        "events:\n  - end_date: 2027-01-02\n    text: Missing start\n"
       ].each do |event_data|
         events_path = File.join(directory, 'events.yml')
         File.write(events_path, event_data)
@@ -276,7 +276,7 @@ class A3CalendarTest < Minitest::Test
         error = StringIO.new
 
         status = A3Calendar::CLI.run(
-          ['--year', '2026', '--events', events_path, '--output', output_path],
+          ['--year', '2027', '--events', events_path, '--output', output_path],
           output: StringIO.new, error: error
         )
 
@@ -290,8 +290,8 @@ class A3CalendarTest < Minitest::Test
   def test_event_schema_rejects_legacy_date_fields
     Dir.mktmpdir do |directory|
       [
-        "events:\n  - date: 2026-01-02\n    text: Legacy date\n",
-        "events:\n  - start: 2026-01-02\n    end: 2026-01-03\n    text: Legacy range\n"
+        "events:\n  - date: 2027-01-02\n    text: Legacy date\n",
+        "events:\n  - start: 2027-01-02\n    end: 2027-01-03\n    text: Legacy range\n"
       ].each do |event_data|
         events_path = File.join(directory, 'events.yml')
         File.write(events_path, event_data)
@@ -299,7 +299,7 @@ class A3CalendarTest < Minitest::Test
         error = StringIO.new
 
         status = A3Calendar::CLI.run(
-          ['--year', '2026', '--events', events_path, '--output', output_path],
+          ['--year', '2027', '--events', events_path, '--output', output_path],
           output: StringIO.new, error: error
         )
 
@@ -315,7 +315,7 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2026-12-31
+          - start_date: 2027-12-31
             end_date: 2027-01-01
             text: New year holiday
       YAML
@@ -344,8 +344,8 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icons/birthday.png
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -369,11 +369,11 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icons/icon.png
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icons/icon.png
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -414,12 +414,12 @@ class A3CalendarTest < Minitest::Test
         ['broken.png', /Unable to read/]
       ].each do |icon_name, message|
         events_path = File.join(directory, 'events.yml')
-        File.write(events_path, "events:\n  - start_date: 2026-01-02\n    end_date: 2026-01-02\n    icon: icons/#{icon_name}\n")
+        File.write(events_path, "events:\n  - start_date: 2027-01-02\n    end_date: 2027-01-02\n    icon: icons/#{icon_name}\n")
         output_path = File.join(directory, 'calendar.pdf')
         error = StringIO.new
 
         status = A3Calendar::CLI.run(
-          ['--year', '2026', '--events', events_path, '--output', output_path],
+          ['--year', '2027', '--events', events_path, '--output', output_path],
           output: StringIO.new, error: error
         )
 
@@ -439,21 +439,21 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icon.png
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icon.png
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             icon: icon.png
       YAML
       output_path = File.join(directory, 'calendar.pdf')
       error = StringIO.new
 
       status = A3Calendar::CLI.run(
-        ['--year', '2026', '--events', events_path, '--output', output_path],
+        ['--year', '2027', '--events', events_path, '--output', output_path],
         output: StringIO.new, error: error
       )
 
@@ -499,8 +499,8 @@ class A3CalendarTest < Minitest::Test
     Dir.mktmpdir do |directory|
       File.write(File.join(directory, 'events.yml'), <<~YAML)
         events:
-          - start_date: 2026-01-02
-            end_date: 2026-01-02
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
             text: Local event
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -522,7 +522,7 @@ class A3CalendarTest < Minitest::Test
       error = StringIO.new
 
       status = A3Calendar::CLI.run(
-        ['--year', '2026', '--events', missing_path, '--output', output_path],
+        ['--year', '2027', '--events', missing_path, '--output', output_path],
         output: StringIO.new, error: error
       )
 
@@ -531,10 +531,10 @@ class A3CalendarTest < Minitest::Test
       refute_path_exists output_path
 
       events_path = File.join(directory, 'events.yml')
-      File.write(events_path, "events:\n  - start_date: 2026-02-30\n    end_date: 2026-02-30\n    text: Impossible day\n")
+      File.write(events_path, "events:\n  - start_date: 2027-02-30\n    end_date: 2027-02-30\n    text: Impossible day\n")
       error = StringIO.new
       status = A3Calendar::CLI.run(
-        ['--year', '2026', '--events', events_path, '--output', output_path],
+        ['--year', '2027', '--events', events_path, '--output', output_path],
         output: StringIO.new, error: error
       )
 
@@ -547,15 +547,15 @@ class A3CalendarTest < Minitest::Test
   def test_event_must_have_exactly_one_indicator_and_valid_date_range
     Dir.mktmpdir do |directory|
       [
-        "events:\n  - start_date: 2026-01-02\n    end_date: 2026-01-02\n    text: Birthday\n    icon: birthday.png\n",
-        "events:\n  - start_date: 2026-02-02\n    end_date: 2026-02-01\n    text: Reversed\n"
+        "events:\n  - start_date: 2027-01-02\n    end_date: 2027-01-02\n    text: Birthday\n    icon: birthday.png\n",
+        "events:\n  - start_date: 2027-02-02\n    end_date: 2027-02-01\n    text: Reversed\n"
       ].each do |event_data|
         events_path = File.join(directory, 'events.yml')
         File.write(events_path, event_data)
         output_path = File.join(directory, 'calendar.pdf')
         error = StringIO.new
         status = A3Calendar::CLI.run(
-          ['--year', '2026', '--events', events_path, '--output', output_path],
+          ['--year', '2027', '--events', events_path, '--output', output_path],
           output: StringIO.new, error: error
         )
 
@@ -568,12 +568,12 @@ class A3CalendarTest < Minitest::Test
   def test_event_text_that_cannot_fit_a_day_cell_is_rejected
     Dir.mktmpdir do |directory|
       events_path = File.join(directory, 'events.yml')
-      File.write(events_path, "events:\n  - start_date: 2026-01-02\n    end_date: 2026-01-02\n    text: #{'Too long ' * 500}\n")
+      File.write(events_path, "events:\n  - start_date: 2027-01-02\n    end_date: 2027-01-02\n    text: #{'Too long ' * 500}\n")
       output_path = File.join(directory, 'calendar.pdf')
       error = StringIO.new
 
       status = A3Calendar::CLI.run(
-        ['--year', '2026', '--events', events_path, '--output', output_path],
+        ['--year', '2027', '--events', events_path, '--output', output_path],
         output: StringIO.new, error: error
       )
 
@@ -587,7 +587,7 @@ class A3CalendarTest < Minitest::Test
 
   def with_first_page_layout(image_count:)
     Dir.mktmpdir do |directory|
-      month_dir = File.join(directory, 'images', '2026', '01')
+      month_dir = File.join(directory, 'images', '2027', '01')
       FileUtils.mkdir_p(month_dir)
       image_count.times do |index|
         File.binwrite(File.join(month_dir, "photo-#{index}.jpg"), JPEG_DATA)
