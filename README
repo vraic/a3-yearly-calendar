@@ -3,18 +3,51 @@
 A ruby script to generate an A3 portrait calendar where the top half of each page is a montage of images
 and the bottom half is the monthly calendar.
 
-## Folder structure
+## Installation
 
-Images are sourced from the nested folders within the images directory. Each year contains 12 folders,
-one for each month of the year from 01 for January to 12 for December.
+Install Ruby and Bundler, then run:
 
-- An example `images/2026/01`
+```sh
+bundle install
+```
+
+## Images
+
+Put JPEG (`.jpg` or `.jpeg`) and PNG files in `images/YYYY/MM`, for example:
+
+```text
+images/2026/01/photo.jpg
+images/2026/01/another.png
+images/2026/02/photo.jpg
+```
+
+Images are arranged in filename order and cropped to fill their montage tiles
+without distortion. The montage reaches the top and side edges of the page and
+ends at the midpoint. Photos have narrow separators between tiles but no outer
+padding or border. All images in each month's folder are used. Missing or empty
+folders still produce a calendar page with a full-size blank montage area.
 
 ## Generate a calendar
 
-In the terminal, run `ruby a3_calendar.rb YYYY` where YYYY is the year you want to generate a
-full year's worth of calendar pages for.
+```sh
+bundle exec ruby a3_calendar.rb --year 2026 --start mon
+```
 
-## Style the calendar
+This writes `calendar-2026.pdf` in the current directory. `--start` accepts
+`sun`, `mon`, `tue`, `wed`, `thu`, `fri`, or `sat` (default: `mon`). Years
+from 1 through 9999 are supported. Paths are relative to the current working
+directory. Optional flags:
 
-CSS / prawn
+```sh
+bundle exec ruby a3_calendar.rb --year 2026 --start sun --images-dir photos --output my-calendar.pdf
+bundle exec ruby a3_calendar.rb --help
+```
+
+## Tests
+
+The test suite uses Minitest, Capybara, and PDF::Reader. Layout checks inspect
+drawing operations in the generated PDF and do not require Poppler.
+
+```sh
+ruby -Itest test/test_a3_calendar.rb
+```
