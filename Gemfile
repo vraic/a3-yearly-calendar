@@ -1,10 +1,10 @@
-source 'https://rubygems.org'
+source "https://rubygems.org"
 
-gem 'prawn', '~> 2.5'
-gem 'standard'
+gem "prawn", "~> 2.5"
+gem "standard"
 
 group :test do
-  gem 'capybara', '~> 3.40'
-  gem 'minitest', '>= 5.0', '< 6.0'
-  gem 'pdf-reader', '~> 2.15'
+  gem "capybara", "~> 3.40"
+  gem "minitest", ">= 5.0", "< 6.0"
+  gem "pdf-reader", "~> 2.15"
 end

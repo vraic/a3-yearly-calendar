@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-require 'date'
-require 'optparse'
-require 'prawn'
-require 'yaml'
+require "date"
+require "optparse"
+require "prawn"
+require "yaml"
 
 module A3Calendar
   WEEKDAYS = %w[Sun Mon Tue Wed Thu Fri Sat].freeze
@@ -13,13 +13,13 @@ module A3Calendar
 
     def weekday_headers(start_day)
       index = WEEKDAYS.index(start_day.to_s.capitalize)
-      raise ArgumentError, 'Start day must be a three-letter weekday abbreviation' unless index
+      raise ArgumentError, "Start day must be a three-letter weekday abbreviation" unless index
 
       WEEKDAYS.rotate(index)
     end
 
     def weeks(year:, month:, start_day:)
-      raise ArgumentError, 'Year must be between 1 and 9999' unless (1..9999).cover?(year)
+      raise ArgumentError, "Year must be between 1 and 9999" unless (1..9999).cover?(year)
 
       start_index = WEEKDAYS.index(weekday_headers(start_day).first)
       first_day = Date.new(year, month, 1, Date::GREGORIAN)
@@ -38,23 +38,23 @@ module A3Calendar
 
     def load(path:, year:)
       explicit_path = !path.nil?
-      source_path = path || 'events.yml'
+      source_path = path || "events.yml"
       return {} unless explicit_path || File.file?(source_path)
       raise ArgumentError, "Events file not found: #{source_path}" unless File.file?(source_path)
 
       document = YAML.safe_load_file(source_path, permitted_classes: [Date], aliases: false)
-      unless document.is_a?(Hash) && document.keys == ['events'] && document['events'].is_a?(Array)
+      unless document.is_a?(Hash) && document.keys == ["events"] && document["events"].is_a?(Array)
         raise ArgumentError, "Invalid events file #{source_path}: expected an events list"
       end
 
       events_by_date = Hash.new { |events, date| events[date] = [] }
       base_directory = File.dirname(File.expand_path(source_path))
-      document['events'].each_with_index do |event, index|
+      document["events"].each_with_index do |event, index|
         event_description = "Event #{index + 1} in #{source_path}"
         validate_event!(event, event_description)
         dates = event_dates(event, year, event_description)
-        start_date = parse_date(event['start_date'], event_description)
-        end_date = parse_date(event['end_date'], event_description)
+        start_date = parse_date(event["start_date"], event_description)
+        end_date = parse_date(event["end_date"], event_description)
         indicator = event_indicator(event, base_directory, event_description).merge(
           event_id: index,
           start_date: start_date,
@@ -72,9 +72,9 @@ module A3Calendar
       raise ArgumentError, "#{description} must be a mapping" unless event.is_a?(Hash)
 
       unknown_keys = event.keys - EVENT_KEYS
-      raise ArgumentError, "#{description} has unknown fields: #{unknown_keys.join(', ')}" unless unknown_keys.empty?
+      raise ArgumentError, "#{description} has unknown fields: #{unknown_keys.join(", ")}" unless unknown_keys.empty?
 
-      unless event.key?('start_date') && event.key?('end_date')
+      unless event.key?("start_date") && event.key?("end_date")
         raise ArgumentError, "#{description} must have both start_date and end_date"
       end
 
@@ -83,8 +83,8 @@ module A3Calendar
     end
 
     def event_dates(event, year, description)
-      start_date = parse_date(event['start_date'], description)
-      end_date = parse_date(event['end_date'], description)
+      start_date = parse_date(event["start_date"], description)
+      end_date = parse_date(event["end_date"], description)
       raise ArgumentError, "#{description} end date must not precede its start date" if end_date < start_date
 
       first_day = [start_date, Date.new(year, 1, 1, Date::GREGORIAN)].max
@@ -96,13 +96,13 @@ module A3Calendar
 
     def parse_date(value, description)
       date = if value.is_a?(Date)
-               Date.new(value.year, value.month, value.day, Date::GREGORIAN)
-             elsif value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
-               parsed = Date.iso8601(value)
-               Date.new(parsed.year, parsed.month, parsed.day, Date::GREGORIAN)
-             else
-               raise ArgumentError, "#{description} dates must use YYYY-MM-DD format"
-             end
+        Date.new(value.year, value.month, value.day, Date::GREGORIAN)
+      elsif value.is_a?(String) && value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        parsed = Date.iso8601(value)
+        Date.new(parsed.year, parsed.month, parsed.day, Date::GREGORIAN)
+      else
+        raise ArgumentError, "#{description} dates must use YYYY-MM-DD format"
+      end
       raise ArgumentError, "#{description} dates must be between years 0001 and 9999" unless (1..9999).cover?(date.year)
 
       date
@@ -111,13 +111,13 @@ module A3Calendar
     end
 
     def event_indicator(event, base_directory, description)
-      if event.key?('text')
-        text = event['text']
+      if event.key?("text")
+        text = event["text"]
         raise ArgumentError, "#{description} text must be a non-empty string" unless text.is_a?(String) && !text.strip.empty?
 
-        { text: text }
+        {text: text}
       else
-        icon = event['icon']
+        icon = event["icon"]
         unless icon.is_a?(String) && !icon.strip.empty? && IMAGE_EXTENSIONS.include?(File.extname(icon).downcase)
           raise ArgumentError, "#{description} icon must be a PNG or JPEG path"
         end
@@ -127,23 +127,23 @@ module A3Calendar
 
         begin
           Prawn::Document.new.build_image_object(icon_path)
-        rescue StandardError => e
+        rescue => e
           raise ArgumentError, "Unable to read #{description.downcase} icon #{icon_path}: #{e.message}"
         end
-        { icon: icon_path }
+        {icon: icon_path}
       end
     end
   end
 
   class Generator
     MARGIN = 34.0
-    EVENT_BAR_COLOR = '2E6FA3'
+    EVENT_BAR_COLOR = "2E6FA3"
     EVENT_BAR_HEIGHT = 12.0
     EVENT_BAR_GAP = 2.0
     EVENT_BAR_BOTTOM_INSET = 3.0
     IMAGE_EXTENSIONS = %w[.jpg .jpeg .png].freeze
 
-    def initialize(year:, start_day:, images_dir: 'images', events_path: nil, output_path: nil)
+    def initialize(year:, start_day:, images_dir: "images", events_path: nil, output_path: nil)
       @year = year
       @start_day = start_day
       @images_dir = images_dir
@@ -154,8 +154,8 @@ module A3Calendar
 
     def generate
       events = EventData.load(path: @events_path, year: @year)
-      pdf = Prawn::Document.new(page_size: 'A3', page_layout: :portrait, margin: 0,
-                                info: { Title: "#{@year} Calendar" })
+      pdf = Prawn::Document.new(page_size: "A3", page_layout: :portrait, margin: 0,
+        info: {Title: "#{@year} Calendar"})
       1.upto(12) do |month|
         pdf.start_new_page unless month == 1
         draw_montage(pdf, month)
@@ -168,7 +168,7 @@ module A3Calendar
     private
 
     def month_images(month)
-      directory = File.join(@images_dir, format('%04d', @year), format('%02d', month))
+      directory = File.join(@images_dir, format("%04d", @year), format("%02d", month))
       return [] unless Dir.exist?(directory)
 
       Dir.children(directory).sort.filter_map do |name|
@@ -183,7 +183,7 @@ module A3Calendar
       height = pdf.bounds.height / 2.0
       images = month_images(month)
 
-      pdf.fill_color 'F2F1ED'
+      pdf.fill_color "F2F1ED"
       pdf.fill_rectangle [0, top], width, height
       unless images.empty?
         columns = [[Math.sqrt(images.length * width / height).ceil, images.length].min, 1].max
@@ -193,7 +193,7 @@ module A3Calendar
           tile_height = height / rows
           row.each_with_index do |path, column_index|
             draw_image(pdf, path, column_index * tile_width,
-                       top - row_index * tile_height, tile_width, tile_height)
+              top - row_index * tile_height, tile_width, tile_height)
           end
         end
         draw_montage_separators(pdf, images, width, height, top, columns, rows)
@@ -202,7 +202,7 @@ module A3Calendar
 
     def draw_montage_separators(pdf, images, width, height, top, columns, rows)
       row_height = height / rows
-      pdf.stroke_color 'FFFFFF'
+      pdf.stroke_color "FFFFFF"
       pdf.line_width = 2
       (1...rows).each do |row|
         pdf.stroke_horizontal_line 0, width, at: top - row * row_height
@@ -224,42 +224,42 @@ module A3Calendar
       image_height = info.height * scale
       pdf.save_graphics_state do
         pdf.rectangle [x, top], width, height
-        pdf.renderer.add_content('W n')
+        pdf.renderer.add_content("W n")
         pdf.embed_image(image_object, info, at: [x - (image_width - width) / 2.0,
-                                                top + (image_height - height) / 2.0],
-                                           width: image_width, height: image_height)
+          top + (image_height - height) / 2.0],
+          width: image_width, height: image_height)
       end
-    rescue StandardError => e
+    rescue => e
       raise ArgumentError, "Unable to read image #{path}: #{e.message}"
     end
 
     def draw_calendar(pdf, month, events)
       width = pdf.bounds.width - 2 * MARGIN
       top = pdf.bounds.height / 2.0 - 12
-      pdf.fill_color '272B2D'
-      pdf.font('Helvetica', style: :bold) do
+      pdf.fill_color "272B2D"
+      pdf.font("Helvetica", style: :bold) do
         pdf.text_box Date::MONTHNAMES[month].upcase, at: [MARGIN, top], width: width - 150,
-                     height: 45, size: 31, character_spacing: 2
+          height: 45, size: 31, character_spacing: 2
       end
-      pdf.font('Helvetica') do
+      pdf.font("Helvetica") do
         pdf.text_box @year.to_s, at: [MARGIN + width - 150, top - 5], width: 150,
-                     height: 35, size: 21, align: :right, color: '7C8583'
+          height: 35, size: 21, align: :right, color: "7C8583"
       end
 
       header_top = top - 60
       column_width = width / 7.0
-      pdf.fill_color '6B7473'
+      pdf.fill_color "6B7473"
       CalendarGrid.weekday_headers(@start_day).each_with_index do |day, index|
         pdf.text_box day.upcase, at: [MARGIN + index * column_width, header_top],
-                     width: column_width, height: 24, size: 10, style: :bold, align: :center,
-                     character_spacing: 1
+          width: column_width, height: 24, size: 10, style: :bold, align: :center,
+          character_spacing: 1
       end
 
       grid_top = header_top - 28
       grid_bottom = MARGIN
       weeks = CalendarGrid.weeks(year: @year, month: month, start_day: @start_day)
       row_height = (grid_top - grid_bottom) / weeks.length
-      pdf.stroke_color 'D9DDDA'
+      pdf.stroke_color "D9DDDA"
       pdf.line_width = 0.6
       (0..weeks.length).each do |row|
         pdf.stroke_horizontal_line MARGIN, MARGIN + width, at: grid_top - row * row_height
@@ -268,7 +268,7 @@ module A3Calendar
         x = MARGIN + column * column_width
         pdf.stroke_vertical_line grid_bottom, grid_top, at: x
       end
-      pdf.fill_color '303737'
+      pdf.fill_color "303737"
       weeks.each_with_index do |week, row|
         bar_segments = week_event_bar_segments(week, month, events)
         assign_event_bar_lanes(bar_segments, row_height)
@@ -280,10 +280,10 @@ module A3Calendar
           cell_x = MARGIN + column * column_width
           cell_top = grid_top - row * row_height
           pdf.text_box day.to_s, at: [cell_x + 9, cell_top - 8],
-                       width: column_width - 18, height: 20, size: 12
+            width: column_width - 18, height: 20, size: 12
           date = Date.new(@year, month, day, Date::GREGORIAN)
           draw_day_events(pdf, events[date] || [], date, cell_x, cell_top, column_width, row_height,
-                          bar_reserve)
+            bar_reserve)
         end
         draw_event_bars(pdf, bar_segments, grid_top - row * row_height, row_height, column_width)
       end
@@ -305,7 +305,7 @@ module A3Calendar
       end
 
       columns_by_id.map do |event_id, columns|
-        { event: events_by_id.fetch(event_id), first_column: columns.min, last_column: columns.max }
+        {event: events_by_id.fetch(event_id), first_column: columns.min, last_column: columns.max}
       end.sort_by { |segment| [segment[:first_column], segment[:last_column], segment[:event][:event_id]] }
     end
 
@@ -324,7 +324,7 @@ module A3Calendar
 
       reserved_height = event_bar_reserved_height(lanes.length)
       if reserved_height >= row_height - 32
-        raise ArgumentError, 'Overlapping multi-day events do not fit in the calendar week'
+        raise ArgumentError, "Overlapping multi-day events do not fit in the calendar week"
       end
 
       segments
@@ -354,11 +354,11 @@ module A3Calendar
         pdf.fill_rectangle [x, bar_top], width, EVENT_BAR_HEIGHT
         next unless text
 
-        pdf.fill_color 'FFFFFF'
+        pdf.fill_color "FFFFFF"
         pdf.text_box text, at: [x + 4, bar_top - 1], width: width - 8, height: EVENT_BAR_HEIGHT - 2,
-                     size: 7, align: :center, valign: :center
+          size: 7, align: :center, valign: :center
       end
-      pdf.fill_color '303737'
+      pdf.fill_color "303737"
     end
 
     def draw_day_events(pdf, events, date, cell_x, cell_top, cell_width, cell_height, bar_reserve)
@@ -378,10 +378,10 @@ module A3Calendar
         raise ArgumentError, "Event text for #{date.iso8601} does not fit in its day cell"
       end
 
-      pdf.fill_color '4E5B58'
+      pdf.fill_color "4E5B58"
       pdf.text_box text, at: [cell_x + 5, text_top], width: text_width, height: text_height,
-                   size: 7, leading: 1
-      pdf.fill_color '303737'
+        size: 7, leading: 1
+      pdf.fill_color "303737"
     end
 
     def draw_event_icons(pdf, icons, date, cell_x, cell_top, cell_width, cell_height)
@@ -408,30 +408,30 @@ module A3Calendar
 
   class CLI
     def self.run(argv, output: $stdout, error: $stderr)
-      options = { start_day: :mon, images_dir: 'images' }
+      options = {start_day: :mon, images_dir: "images"}
       parser = OptionParser.new do |opts|
-        opts.banner = 'Usage: ruby a3_calendar.rb --year YYYY --start mon [options]'
-        opts.on('--year YEAR', Integer, 'Calendar year (1–9999)') { |year| options[:year] = year }
-        opts.on('--start DAY', 'First weekday: sun, mon, tue, wed, thu, fri, sat (default: mon)') do |day|
+        opts.banner = "Usage: ruby a3_calendar.rb --year YYYY --start mon [options]"
+        opts.on("--year YEAR", Integer, "Calendar year (1–9999)") { |year| options[:year] = year }
+        opts.on("--start DAY", "First weekday: sun, mon, tue, wed, thu, fri, sat (default: mon)") do |day|
           options[:start_day] = day.downcase.to_sym
         end
-        opts.on('--images-dir DIRECTORY', 'Image root directory (default: images)') do |directory|
+        opts.on("--images-dir DIRECTORY", "Image root directory (default: images)") do |directory|
           options[:images_dir] = directory
         end
-        opts.on('--events FILE', 'Event data YAML file (default: events.yml if present)') do |path|
+        opts.on("--events FILE", "Event data YAML file (default: events.yml if present)") do |path|
           options[:events_path] = path
         end
-        opts.on('--output FILE', 'Output PDF path (default: calendar-YYYY.pdf)') do |path|
+        opts.on("--output FILE", "Output PDF path (default: calendar-YYYY.pdf)") do |path|
           options[:output_path] = path
         end
-        opts.on('-h', '--help', 'Show this help') do
+        opts.on("-h", "--help", "Show this help") do
           output.puts opts
           return 0
         end
       end
       remaining = parser.parse(argv)
-      raise ArgumentError, 'Year is required (--year YYYY)' unless options[:year]
-      raise ArgumentError, "Unexpected arguments: #{remaining.join(' ')}" unless remaining.empty?
+      raise ArgumentError, "Year is required (--year YYYY)" unless options[:year]
+      raise ArgumentError, "Unexpected arguments: #{remaining.join(" ")}" unless remaining.empty?
 
       path = Generator.new(**options).generate
       output.puts "Created #{path}"
@@ -444,4 +444,3 @@ module A3Calendar
 end
 
 exit A3Calendar::CLI.run(ARGV) if $PROGRAM_NAME == __FILE__
-
