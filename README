@@ -1,0 +1,20 @@
+# A3 Yearly Calendar
+
+A ruby script to generate an A3 portrait calendar where the top half of each page is a montage of images
+and the bottom half is the monthly calendar.
+
+## Folder structure
+
+Images are sourced from the nested folders within the images directory. Each year contains 12 folders,
+one for each month of the year from 01 for January to 12 for December.
+
+- An example `images/2026/01`
+
+## Generate a calendar
+
+In the terminal, run `ruby a3_calendar.rb YYYY` where YYYY is the year you want to generate a
+full year's worth of calendar pages for.
+
+## Style the calendar
+
+CSS / prawn
