@@ -15,6 +15,7 @@ class A3CalendarTest < Minitest::Test
     '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////' \
       'wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AfwD/2Q=='
   ).freeze
+  EVENT_BAR_COLOR = [46 / 255.0, 111 / 255.0, 163 / 255.0].freeze
 
   def test_weekday_headers_follow_the_requested_start_day
     assert_equal %w[Mon Tue Wed Thu Fri Sat Sun], A3Calendar::CalendarGrid.weekday_headers(:mon)
@@ -105,7 +106,7 @@ class A3CalendarTest < Minitest::Test
       output = File.join(directory, 'calendar.pdf')
 
       A3Calendar::Generator.new(
-        year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: output
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: output
       ).generate
 
       pdf_data = File.binread(output)
@@ -230,7 +231,7 @@ class A3CalendarTest < Minitest::Test
       output_path = File.join(directory, 'calendar.pdf')
 
       A3Calendar::Generator.new(
-        year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'),
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
         events_path: events_path, output_path: output_path
       ).generate
 
@@ -239,6 +240,160 @@ class A3CalendarTest < Minitest::Test
       assert_includes pages[0].text, 'Winter break'
       assert_includes pages[1].text, 'Winter break'
       refute_includes pages[2].text, 'Winter break'
+      assert_equal 1, event_bar_rectangles(pages[0]).length
+      assert_equal 1, event_bar_rectangles(pages[1]).length
+    end
+  end
+
+  def test_multi_day_text_is_drawn_as_blue_bar_segments_with_white_labels
+    Dir.mktmpdir do |directory|
+      events_path = File.join(directory, 'events.yml')
+      File.write(events_path, <<~YAML)
+        events:
+          - start_date: 2027-01-01
+            end_date: 2027-01-15
+            text: Winter break
+      YAML
+      output_path = File.join(directory, 'calendar.pdf')
+      A3Calendar::Generator.new(
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
+        events_path: events_path, output_path: output_path
+      ).generate
+
+      page = PDF::Reader.new(output_path).pages.first
+      bars = event_bar_rectangles(page).sort_by { |rectangle| -rectangle[1] }
+      column_width = (page.width - 2 * A3Calendar::Generator::MARGIN) / 7.0
+
+      assert_equal [3, 7, 5], bars.map { |rectangle| (rectangle[2] / column_width).round }
+      assert_equal [4, 0, 0], bars.map { |rectangle| ((rectangle[0] - A3Calendar::Generator::MARGIN) / column_width).round }
+      assert_equal 3, white_text_runs(page).count { |text| text.include?('Winter break') }
+      bars.each do |rectangle|
+        assert_in_delta 12, rectangle[3], 0.01
+        rectangle[4].zip(EVENT_BAR_COLOR).each { |actual, expected| assert_in_delta expected, actual, 0.001 }
+      end
+    end
+  end
+
+  def test_overlapping_multi_day_events_use_separate_bar_lanes
+    Dir.mktmpdir do |directory|
+      events_path = File.join(directory, 'events.yml')
+      File.write(events_path, <<~YAML)
+        events:
+          - start_date: 2027-01-04
+            end_date: 2027-01-08
+            text: First event
+          - start_date: 2027-01-06
+            end_date: 2027-01-10
+            text: Second event
+      YAML
+      output_path = File.join(directory, 'calendar.pdf')
+      A3Calendar::Generator.new(
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
+        events_path: events_path, output_path: output_path
+      ).generate
+
+      page = PDF::Reader.new(output_path).pages.first
+      bars = event_bar_rectangles(page)
+
+      assert_equal 2, bars.length
+      assert_operator (bars[0][1] - bars[1][1]).abs, :>=, 12
+      assert_equal 1, white_text_runs(page).count { |text| text.include?('First event') }
+      assert_equal 1, white_text_runs(page).count { |text| text.include?('Second event') }
+    end
+  end
+
+  def test_multiyear_icon_range_keeps_its_bar_when_clipped_to_one_year_day
+    Dir.mktmpdir do |directory|
+      icon_path = File.join(directory, 'icons', 'holiday.png')
+      FileUtils.mkdir_p(File.dirname(icon_path))
+      File.binwrite(icon_path, Base64.decode64(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+9WQAAAAASUVORK5CYII='
+      ))
+      events_path = File.join(directory, 'events.yml')
+      File.write(events_path, <<~YAML)
+        events:
+          - start_date: 2026-12-31
+            end_date: 2027-01-02
+            icon: icons/holiday.png
+          - start_date: 2027-01-02
+            end_date: 2027-01-02
+            text: New year birthday
+      YAML
+
+      outputs = [2026, 2027].to_h do |year|
+        output_path = File.join(directory, "calendar-#{year}.pdf")
+        A3Calendar::Generator.new(
+          year: year, start_day: :mon, images_dir: File.join(directory, 'images'),
+          events_path: events_path, output_path: output_path
+        ).generate
+        [year, PDF::Reader.new(output_path).pages]
+      end
+
+      december = outputs.fetch(2026).last
+      january = outputs.fetch(2027).first
+      december_bar = event_bar_rectangles(december).first
+      january_bars = event_bar_rectangles(january)
+
+      refute_nil december_bar
+      assert_equal 1, january_bars.length
+      assert_includes january.text, 'New year birthday'
+      assert_equal 1, event_image_placements(december).length
+      assert_equal 2, event_image_placements(january).length
+    end
+  end
+
+  def test_overlapping_event_bars_that_cannot_fit_are_rejected
+    Dir.mktmpdir do |directory|
+      events_path = File.join(directory, 'events.yml')
+      File.write(events_path, <<~YAML)
+        events:
+          - start_date: 2020-08-31
+            end_date: 2020-09-01
+            text: First
+          - start_date: 2020-08-31
+            end_date: 2020-09-02
+            text: Second
+          - start_date: 2020-08-31
+            end_date: 2020-09-03
+            text: Third
+          - start_date: 2020-08-31
+            end_date: 2020-09-04
+            text: Fourth
+      YAML
+      output_path = File.join(directory, 'calendar.pdf')
+
+      error = assert_raises(ArgumentError) do
+        A3Calendar::Generator.new(
+          year: 2020, start_day: :sun, images_dir: File.join(directory, 'images'),
+          events_path: events_path, output_path: output_path
+        ).generate
+      end
+
+      assert_match(/overlapping multi-day events do not fit/i, error.message)
+      refute_path_exists output_path
+    end
+  end
+
+  def test_multi_day_label_that_does_not_fit_its_bar_is_rejected
+    Dir.mktmpdir do |directory|
+      events_path = File.join(directory, 'events.yml')
+      output_path = File.join(directory, 'calendar.pdf')
+      File.write(events_path, <<~YAML)
+        events:
+          - start_date: 2027-01-04
+            end_date: 2027-01-05
+            text: #{'Too long ' * 100}
+      YAML
+
+      error = assert_raises(ArgumentError) do
+        A3Calendar::Generator.new(
+          year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
+          events_path: events_path, output_path: output_path
+        ).generate
+      end
+
+      assert_match(/does not fit in its calendar bar/i, error.message)
+      refute_path_exists output_path
     end
   end
 
@@ -254,7 +409,7 @@ class A3CalendarTest < Minitest::Test
       output_path = File.join(directory, 'calendar.pdf')
 
       A3Calendar::Generator.new(
-        year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'),
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
         events_path: events_path, output_path: output_path
       ).generate
 
@@ -315,7 +470,7 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2027-12-31
+          - start_date: 2026-12-31
             end_date: 2027-01-01
             text: New year holiday
       YAML
@@ -351,7 +506,7 @@ class A3CalendarTest < Minitest::Test
       output_path = File.join(directory, 'calendar.pdf')
 
       A3Calendar::Generator.new(
-        year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'),
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'),
         events_path: events_path, output_path: output_path
       ).generate
 
@@ -369,11 +524,11 @@ class A3CalendarTest < Minitest::Test
       events_path = File.join(directory, 'events.yml')
       File.write(events_path, <<~YAML)
         events:
-          - start_date: 2027-01-02
-            end_date: 2027-01-02
+          - start_date: 2026-01-02
+            end_date: 2026-01-02
             icon: icons/icon.png
-          - start_date: 2027-01-02
-            end_date: 2027-01-02
+          - start_date: 2026-01-02
+            end_date: 2026-01-02
             icon: icons/icon.png
       YAML
       output_path = File.join(directory, 'calendar.pdf')
@@ -507,7 +662,7 @@ class A3CalendarTest < Minitest::Test
 
       Dir.chdir(directory) do
         A3Calendar::Generator.new(
-          year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: output_path
+          year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: output_path
         ).generate
       end
 
@@ -594,7 +749,7 @@ class A3CalendarTest < Minitest::Test
       end
       pdf_path = File.join(directory, 'calendar.pdf')
       A3Calendar::Generator.new(
-        year: 2026, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: pdf_path
+        year: 2027, start_day: :mon, images_dir: File.join(directory, 'images'), output_path: pdf_path
       ).generate
 
       page = PDF::Reader.new(pdf_path).pages.first
@@ -607,6 +762,44 @@ class A3CalendarTest < Minitest::Test
     operations = PDFOperationCollector.new.tap { |collector| page.walk(collector) }.operations
     operations.each_cons(2).filter_map do |(name, matrix), (next_name, _arguments)|
       matrix if name == :concatenate_matrix && next_name == :invoke_xobject
+    end
+  end
+
+  def event_bar_rectangles(page)
+    operations = PDFOperationCollector.new.tap { |collector| page.walk(collector) }.operations
+    fill_color = nil
+    rectangle = nil
+    operations.filter_map do |name, arguments|
+      case name
+      when :set_color_for_nonstroking_and_special
+        fill_color = arguments
+        nil
+      when :append_rectangle
+        rectangle = arguments
+        nil
+      when :fill_path_with_nonzero
+        is_bar = fill_color && fill_color.zip(EVENT_BAR_COLOR).all? do |actual, expected|
+          (actual - expected).abs < 0.001
+        end
+        filled_rectangle = rectangle + [fill_color] if is_bar && rectangle
+        rectangle = nil
+        filled_rectangle
+      when :set_clipping_path_with_nonzero, :begin_new_subpath, :stroke_path
+        rectangle = nil
+        nil
+      end
+    end
+  end
+
+  def white_text_runs(page)
+    operations = PDFOperationCollector.new.tap { |collector| page.walk(collector) }.operations
+    fill_color = nil
+    operations.filter_map do |name, arguments|
+      if name == :set_color_for_nonstroking_and_special
+        fill_color = arguments
+      elsif name == :show_text_with_positioning && fill_color == [1.0, 1.0, 1.0]
+        arguments.flatten.grep(String).join
+      end
     end
   end
 

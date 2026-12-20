@@ -53,7 +53,14 @@ module A3Calendar
         event_description = "Event #{index + 1} in #{source_path}"
         validate_event!(event, event_description)
         dates = event_dates(event, year, event_description)
-        indicator = event_indicator(event, base_directory, event_description)
+        start_date = parse_date(event['start_date'], event_description)
+        end_date = parse_date(event['end_date'], event_description)
+        indicator = event_indicator(event, base_directory, event_description).merge(
+          event_id: index,
+          start_date: start_date,
+          end_date: end_date,
+          multi_day: start_date != end_date
+        )
         dates.each { |date| events_by_date[date] << indicator }
       end
       events_by_date
@@ -130,6 +137,10 @@ module A3Calendar
 
   class Generator
     MARGIN = 34.0
+    EVENT_BAR_COLOR = '2E6FA3'
+    EVENT_BAR_HEIGHT = 12.0
+    EVENT_BAR_GAP = 2.0
+    EVENT_BAR_BOTTOM_INSET = 3.0
     IMAGE_EXTENSIONS = %w[.jpg .jpeg .png].freeze
 
     def initialize(year:, start_day:, images_dir: 'images', events_path: nil, output_path: nil)
@@ -259,6 +270,10 @@ module A3Calendar
       end
       pdf.fill_color '303737'
       weeks.each_with_index do |week, row|
+        bar_segments = week_event_bar_segments(week, month, events)
+        assign_event_bar_lanes(bar_segments, row_height)
+        lane_count = bar_segments.map { |segment| segment[:lane] }.max
+        bar_reserve = event_bar_reserved_height(lane_count ? lane_count + 1 : 0)
         week.each_with_index do |day, column|
           next unless day
 
@@ -267,23 +282,97 @@ module A3Calendar
           pdf.text_box day.to_s, at: [cell_x + 9, cell_top - 8],
                        width: column_width - 18, height: 20, size: 12
           date = Date.new(@year, month, day, Date::GREGORIAN)
-          draw_day_events(pdf, events[date] || [], date, cell_x, cell_top, column_width, row_height)
+          draw_day_events(pdf, events[date] || [], date, cell_x, cell_top, column_width, row_height,
+                          bar_reserve)
         end
+        draw_event_bars(pdf, bar_segments, grid_top - row * row_height, row_height, column_width)
       end
     end
 
-    def draw_day_events(pdf, events, date, cell_x, cell_top, cell_width, cell_height)
-      text = events.filter_map { |event| event[:text] }.join("\n")
-      draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height) unless text.empty?
+    def week_event_bar_segments(week, month, events)
+      events_by_id = {}
+      columns_by_id = Hash.new { |columns, id| columns[id] = [] }
+      week.each_with_index do |day, column|
+        next unless day
+
+        date = Date.new(@year, month, day, Date::GREGORIAN)
+        (events[date] || []).each do |event|
+          next unless event[:multi_day]
+
+          events_by_id[event[:event_id]] = event
+          columns_by_id[event[:event_id]] << column
+        end
+      end
+
+      columns_by_id.map do |event_id, columns|
+        { event: events_by_id.fetch(event_id), first_column: columns.min, last_column: columns.max }
+      end.sort_by { |segment| [segment[:first_column], segment[:last_column], segment[:event][:event_id]] }
+    end
+
+    def assign_event_bar_lanes(segments, row_height)
+      lanes = []
+      segments.each do |segment|
+        lane = lanes.index { |last_column| last_column < segment[:first_column] }
+        if lane
+          lanes[lane] = segment[:last_column]
+        else
+          lanes << segment[:last_column]
+          lane = lanes.length - 1
+        end
+        segment[:lane] = lane
+      end
+
+      reserved_height = event_bar_reserved_height(lanes.length)
+      if reserved_height >= row_height - 32
+        raise ArgumentError, 'Overlapping multi-day events do not fit in the calendar week'
+      end
+
+      segments
+    end
+
+    def event_bar_reserved_height(lane_count)
+      return 0 if lane_count.zero?
+
+      EVENT_BAR_BOTTOM_INSET + lane_count * EVENT_BAR_HEIGHT + (lane_count - 1) * EVENT_BAR_GAP
+    end
+
+    def draw_event_bars(pdf, segments, row_top, row_height, column_width)
+      segments.each do |segment|
+        event = segment[:event]
+        text = event[:text]
+        if text && (text.include?("\n") || pdf.width_of(text, size: 7) >
+            (segment[:last_column] - segment[:first_column] + 1) * column_width - 8)
+          raise ArgumentError, "Event text for #{event[:start_date].iso8601} does not fit in its calendar bar"
+        end
+
+        x = MARGIN + segment[:first_column] * column_width
+        width = (segment[:last_column] - segment[:first_column] + 1) * column_width
+        bar_bottom = row_top - row_height + EVENT_BAR_BOTTOM_INSET +
+          segment[:lane] * (EVENT_BAR_HEIGHT + EVENT_BAR_GAP)
+        bar_top = bar_bottom + EVENT_BAR_HEIGHT
+        pdf.fill_color EVENT_BAR_COLOR
+        pdf.fill_rectangle [x, bar_top], width, EVENT_BAR_HEIGHT
+        next unless text
+
+        pdf.fill_color 'FFFFFF'
+        pdf.text_box text, at: [x + 4, bar_top - 1], width: width - 8, height: EVENT_BAR_HEIGHT - 2,
+                     size: 7, align: :center, valign: :center
+      end
+      pdf.fill_color '303737'
+    end
+
+    def draw_day_events(pdf, events, date, cell_x, cell_top, cell_width, cell_height, bar_reserve)
+      text = events.filter_map { |event| event[:text] unless event[:multi_day] }.join("\n")
+      draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height, bar_reserve) unless text.empty?
 
       icons = events.filter_map { |event| event[:icon] }
       draw_event_icons(pdf, icons, date, cell_x, cell_top, cell_width, cell_height) unless icons.empty?
     end
 
-    def draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height)
+    def draw_event_text(pdf, text, date, cell_x, cell_top, cell_width, cell_height, bar_reserve)
       text_width = cell_width - 10
       text_top = cell_top - 29
-      text_height = cell_height - 32
+      text_height = cell_height - 32 - bar_reserve
       required_height = pdf.height_of(text, width: text_width, size: 7, leading: 1)
       if text_height <= 0 || required_height > text_height
         raise ArgumentError, "Event text for #{date.iso8601} does not fit in its day cell"

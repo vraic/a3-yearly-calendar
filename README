@@ -29,7 +29,7 @@ folders still produce a calendar page with a full-size blank montage area.
 
 ## Events
 
-Edit `events.yml` in the current directory to add day indicators. Dates
+Edit `events.yml` in the current directory to add events. Dates
 use the `YYYY-MM-DD` format. Every entry needs `start_date` and `end_date`.
 Use the same value for both fields for single-day events. Each entry also
 requires `text` or `icon`:
@@ -48,8 +48,6 @@ events:
 ```
 
 Icons must be PNG or JPEG files and be relative to the YAML file.
-Icons appear in the upper-right quarter of the day cell and text appears below
-the date.
 
 ## Generate a calendar
 
