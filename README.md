@@ -81,6 +81,15 @@ Photos have narrow separators between tiles but no outer padding or border. All 
 month's folder are loaded into the montage. Missing or empty folders still produce a calendar page with
 a full-size blank montage area.
 
+## Getting started
+
+Run the interactive setup wizard. The wizard can be revisited at any time. Existing entries are preserved 
+when you re-run setup.
+
+```sh
+bundle exec ruby getting_started.rb
+```
+
 There's an optional `options.yml` you can add to a month's folder to randomise its image order
 or specify the number of images in each layout row.
 

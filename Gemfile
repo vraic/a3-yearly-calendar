@@ -2,6 +2,7 @@ source "https://rubygems.org"
 
 gem "prawn", "~> 2.5"
 gem "standard"
+gem "tty-prompt", "~> 0.23"
 
 group :test do
   gem "base64"
