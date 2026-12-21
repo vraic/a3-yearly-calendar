@@ -3,14 +3,7 @@
 This Ruby script generates an A3 annual calendar in portrait orientation. The output is a 12 page PDF in A3 size
 where the top half of each page is a montage of images you supply and the bottom half is a monthly calendar.
 
-There's full support for single and multi-day events, various montage layouts (there's always one photo that
-seems to have issues lining up...) and calendar styling.
-
-Take the PDF then print it on your own printer using decent quality paper.
-
-## Sample output
-
-January 2027, generated with four winter photos from Unsplash:
+There's full support for single and multi-day events, various montage layouts and calendar styling.
 
 ![Sample January 2027 calendar page](screenshots/january-2027.png)
 
