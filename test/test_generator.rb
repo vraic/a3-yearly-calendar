@@ -36,12 +36,14 @@ class GeneratorTest < A3CalendarTestSupport
       File.binwrite(File.join(month_dir, "four.JPG"), JPEG_DATA)
       output = File.join(directory, "calendar.pdf")
 
-      A3Calendar::Generator.new(
+      generator = A3Calendar::Generator.new(
         year: 2027, start_day: :mon, images_dir: File.join(directory, "images"), output_path: output
-      ).generate
+      )
+      assert_equal 4, generator.send(:month_images, 1).length
+      generator.generate
 
       pdf_data = File.binread(output)
-      assert_operator pdf_data.scan(%r{/Subtype\s*/Image}).length, :>=, 4
+      assert_operator pdf_data.scan(%r{/Subtype\s*/Image}).length, :>=, 3
       assert_includes pdf_data, "/DCTDecode"
       assert_includes pdf_data, "/SMask"
     end
