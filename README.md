@@ -1,15 +1,66 @@
 # A3 Yearly Calendar
 
-A ruby script to generate an A3 portrait calendar where the top half of each page is a montage of images
-and the bottom half is the monthly calendar.
+This Ruby script generates an A3 annual calendar in portrait orientation. The output is a 12 page PDF in A3 size
+where the top half of each page is a montage of images you supply and the bottom half is a monthly calendar.
+
+There's full support for single and multi-day events, various montage layouts (there's always one photo that
+seems to have issues lining up...) and calendar styling.
+
+Take the PDF then print it on your own printer using decent quality paper.
 
 ## Installation
 
-Install Ruby and Bundler, then run:
+Install Ruby 4.0.10 and the project dependencies. An internet connection is required during setup.
+
+### 1. Download the project
+
+Download the project as a ZIP file and extract it. In the extracted `a3-yearly-calendar` folder, confirm that `Gemfile` and `a3_calendar.rb` are present.
+
+### 2. Install mise
+
+Install `mise` by following the [mise installation instructions](https://mise.jdx.dev/installing-mise.html) for your operating system. You will use it in step 4 to install Ruby 4.0.10 for this project.
+
+### 3. Open a terminal in the project folder
+
+Run the following commands from the project folder containing `Gemfile`.
+
+- **Windows:** In File Explorer, open the extracted folder, right-click an empty area, and choose **Open in Terminal**.
+- **macOS:** In Terminal, use `cd` followed by the path to the extracted folder. You can drag the folder from Finder into Terminal to insert its path.
+
+### 4. Install Ruby and the project packages
+
+Install and select Ruby 4.0.10 for this project:
 
 ```sh
+mise use ruby@4.0.10
+```
+
+This creates a `mise.toml` file in the project folder to select Ruby 4.0.10. Check the installed version:
+
+```sh
+ruby --version
+```
+
+Confirm the output reports Ruby 4.0.10. If the command cannot find `mise` or `ruby`, close and reopen the terminal. If the issue persists, check the shell activation steps in step 2.
+
+Install Bundler, then the project dependencies:
+
+```sh
+gem install bundler
 bundle install
 ```
+
+When `bundle install` completes, the dependencies are ready. If it reports that `Gemfile` cannot be found, return to step 3 and switch to the project folder.
+
+### 5. Generate a test calendar
+
+Generate a sample calendar to verify the setup:
+
+```sh
+bundle exec ruby a3_calendar.rb --year 2027 --start mon
+```
+
+The command should report `Created calendar-2027.pdf` in the project folder.
 
 ## Images
 
@@ -43,13 +94,12 @@ layout:
   cols: [2, 1] # images per row - total must sum to the month's image count
 ```
 
-Omit `layout` to use the default layout.
-
 ## Events
 
-Modify `events.yml` in the root directory to show events on the calendar. Dates use `YYYY-MM-DD` format
+Use `events.yml` in the root directory to show events on the calendar. Dates use `YYYY-MM-DD` format
 and each entry requires `start_date` and `end_date`. For single day events, you can use the same date
-for both `start_date` and `end_date`. Each event also requires the assignment of either `text` or `icon`.
+for both dates. Each event also requires the assignment of either `text` or `icon`. 
+Any icons used must be `.png` or `.jpg/jpeg` format.
 
 ```yaml
 events:
@@ -64,8 +114,6 @@ events:
     icon: icons/birthday.png
 ```
 
-Icons must be `.png` or `.jpg/.jpeg` files.
-
 ## Generate a calendar
 
 ```sh
@@ -73,11 +121,8 @@ bundle exec ruby a3_calendar.rb --year 2027 --start mon
 bundle exec ruby a3_calendar.rb --year 2027 --start mon --events data/events.yml
 ```
 
-This writes `calendar-2027.pdf` in the current directory.
-
-When generating the calendar, you can add the`--start` flag to use a different start day for each week.
-Options are `sun`, `mon`, `tue`, `wed`, `thu`, `fri`, `sat`. The default is monday. If you need help,
-use the `--help` flag.
+This writes `calendar-2027.pdf` in the current directory. When generating the calendar, add `--start`
+to use a different start day for your weeks (default: `mon`). Additional options can be found in `--help`.
 
 ```sh
 bundle exec ruby a3_calendar.rb --help
