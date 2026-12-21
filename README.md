@@ -89,3 +89,7 @@ bundle exec ruby a3_calendar.rb --help
 ruby -Itest test/test_a3_calendar.rb
 bundle exec standardrb
 ```
+
+## License
+
+This software is released under the [MIT License](https://opensource.org/licenses/MIT).
