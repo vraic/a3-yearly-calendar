@@ -162,6 +162,81 @@ class A3CalendarTest < Minitest::Test
     end
   end
 
+  def test_month_options_support_natural_image_order
+    Dir.mktmpdir do |directory|
+      month_dir = File.join(directory, "images", "2027", "01")
+      FileUtils.mkdir_p(month_dir)
+      %w[photo-10.jpg photo-2.jpg photo-1.jpg].each do |name|
+        File.binwrite(File.join(month_dir, name), JPEG_DATA)
+      end
+      File.write(File.join(month_dir, "options.yml"), "order: logical\n")
+      generator = A3Calendar::Generator.new(
+        year: 2027, start_day: :mon, images_dir: File.join(directory, "images")
+      )
+
+      assert_equal %w[photo-1.jpg photo-2.jpg photo-10.jpg],
+        generator.send(:month_images, 1).map { |path| File.basename(path) }
+    end
+  end
+
+  def test_month_options_randomize_image_order
+    Dir.mktmpdir do |directory|
+      month_dir = File.join(directory, "images", "2027", "01")
+      FileUtils.mkdir_p(month_dir)
+      %w[photo-1.jpg photo-2.jpg photo-3.jpg photo-4.jpg].each do |name|
+        File.binwrite(File.join(month_dir, name), JPEG_DATA)
+      end
+      File.write(File.join(month_dir, "options.yml"), "order: random\n")
+      generator = A3Calendar::Generator.new(
+        year: 2027, start_day: :mon, images_dir: File.join(directory, "images")
+      )
+      srand(17)
+      expected = Dir.children(month_dir).grep(/\.jpg\z/).sort.shuffle
+      srand(17)
+
+      assert_equal expected, generator.send(:month_images, 1).map { |path| File.basename(path) }
+    end
+  end
+
+  def test_month_options_set_custom_row_layout
+    options = <<~YAML
+      layout:
+        rows: 2
+        cols: [2, 3]
+    YAML
+
+    with_first_page_layout(image_count: 5, options: options) do |layout, page|
+      bounds = layout.all(:css, 'div[data-kind="image-clip"]').map { |clip_path| rect_bounds(clip_path) }
+      top_row = bounds.select { |box| box[1] > page.height * 0.74 }.sort_by(&:first)
+      bottom_row = bounds.select { |box| box[1] <= page.height * 0.74 }.sort_by(&:first)
+
+      assert_equal 2, top_row.length
+      assert_equal 3, bottom_row.length
+      top_row.each { |box| assert_in_delta page.width / 2, box[2] - box[0], 1 }
+      bottom_row.each { |box| assert_in_delta page.width / 3, box[2] - box[0], 1 }
+    end
+  end
+
+  def test_invalid_month_layout_fails_without_creating_a_pdf
+    Dir.mktmpdir do |directory|
+      month_dir = File.join(directory, "images", "2027", "01")
+      FileUtils.mkdir_p(month_dir)
+      3.times { |index| File.binwrite(File.join(month_dir, "photo-#{index}.jpg"), JPEG_DATA) }
+      File.write(File.join(month_dir, "options.yml"), "layout:\n  rows: 2\n  cols: [2, 2]\n")
+      output_path = File.join(directory, "calendar.pdf")
+      error = StringIO.new
+
+      status = A3Calendar::CLI.run(
+        ["--year", "2027", "--images-dir", File.join(directory, "images"), "--output", output_path],
+        output: StringIO.new, error: error
+      )
+
+      refute_equal 0, status
+      assert_match(/layout|image/i, error.string)
+      refute_path_exists output_path
+    end
+  end
+
   def test_empty_month_has_a_full_size_montage_backdrop
     with_first_page_layout(image_count: 0) do |layout, page|
       background = layout.all(:css, 'div[data-kind="filled-rectangle"]').find do |rectangle|
@@ -740,10 +815,11 @@ class A3CalendarTest < Minitest::Test
 
   private
 
-  def with_first_page_layout(image_count:)
+  def with_first_page_layout(image_count:, options: nil)
     Dir.mktmpdir do |directory|
       month_dir = File.join(directory, "images", "2027", "01")
       FileUtils.mkdir_p(month_dir)
+      File.write(File.join(month_dir, "options.yml"), options) if options
       image_count.times do |index|
         File.binwrite(File.join(month_dir, "photo-#{index}.jpg"), JPEG_DATA)
       end
@@ -778,7 +854,7 @@ class A3CalendarTest < Minitest::Test
         rectangle = arguments
         nil
       when :fill_path_with_nonzero
-        is_bar = fill_color && fill_color.zip(EVENT_BAR_COLOR).all? do |actual, expected|
+        is_bar = fill_color&.zip(EVENT_BAR_COLOR)&.all? do |actual, expected|
           (actual - expected).abs < 0.001
         end
         filled_rectangle = rectangle + [fill_color] if is_bar && rectangle

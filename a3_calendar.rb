@@ -168,12 +168,69 @@ module A3Calendar
     private
 
     def month_images(month)
-      directory = File.join(@images_dir, format("%04d", @year), format("%02d", month))
-      return [] unless Dir.exist?(directory)
+      month_images_and_layout(month).first
+    end
 
-      Dir.children(directory).sort.filter_map do |name|
+    def month_images_and_layout(month)
+      directory = File.join(@images_dir, format("%04d", @year), format("%02d", month))
+      return [[], nil] unless Dir.exist?(directory)
+
+      images = Dir.children(directory).filter_map do |name|
         path = File.join(directory, name)
         path if File.file?(path) && IMAGE_EXTENSIONS.include?(File.extname(name).downcase)
+      end
+      options = load_month_options(directory, images.length)
+      images = natural_sort(images)
+      images = images.shuffle if options["order"] == "random"
+      [images, options["layout"]]
+    end
+
+    def load_month_options(directory, image_count)
+      path = File.join(directory, "options.yml")
+      return {"order" => "logical", "layout" => nil} unless File.file?(path)
+
+      options = YAML.safe_load_file(path, aliases: false)
+      unless options.is_a?(Hash)
+        raise ArgumentError, "Invalid options file #{path}: expected a mapping"
+      end
+
+      unknown_keys = options.keys - %w[order layout]
+      unless unknown_keys.empty?
+        raise ArgumentError, "Invalid options file #{path}: unknown fields: #{unknown_keys.join(", ")}"
+      end
+
+      order = options.fetch("order", "logical")
+      unless %w[logical random].include?(order)
+        raise ArgumentError, "Invalid options file #{path}: order must be logical or random"
+      end
+
+      layout = options["layout"]
+      validate_month_layout!(layout, image_count, path) if layout
+      {"order" => order, "layout" => layout && layout["cols"]}
+    rescue Psych::Exception => e
+      raise ArgumentError, "Unable to parse options file #{path}: #{e.message}"
+    end
+
+    def validate_month_layout!(layout, image_count, path)
+      unless layout.is_a?(Hash) && layout.keys.sort == %w[cols rows]
+        raise ArgumentError, "Invalid options file #{path}: layout must contain rows and cols"
+      end
+
+      rows = layout["rows"]
+      columns = layout["cols"]
+      unless rows.is_a?(Integer) && rows.positive? && columns.is_a?(Array) &&
+          columns.length == rows && columns.all? { |count| count.is_a?(Integer) && count.positive? }
+        raise ArgumentError, "Invalid options file #{path}: layout rows and cols must be positive and match"
+      end
+      unless columns.sum == image_count
+        raise ArgumentError, "Invalid options file #{path}: layout must account for all #{image_count} images"
+      end
+    end
+
+    def natural_sort(paths)
+      paths.sort_by do |path|
+        name = File.basename(path)
+        [name.scan(/\d+|\D+/).map { |part| part.match?(/\A\d+\z/) ? [1, part.to_i] : [0, part.downcase] }, name]
       end
     end
 
@@ -181,37 +238,43 @@ module A3Calendar
       width = pdf.bounds.width
       top = pdf.bounds.height
       height = pdf.bounds.height / 2.0
-      images = month_images(month)
+      images, row_counts = month_images_and_layout(month)
 
       pdf.fill_color "F2F1ED"
       pdf.fill_rectangle [0, top], width, height
       unless images.empty?
-        columns = [[Math.sqrt(images.length * width / height).ceil, images.length].min, 1].max
-        rows = (images.length.to_f / columns).ceil
-        images.each_slice(columns).with_index do |row, row_index|
-          tile_width = width / row.length
-          tile_height = height / rows
+        unless row_counts
+          columns = Math.sqrt(images.length * width / height).ceil.clamp(1, images.length)
+          row_counts = Array.new(images.length / columns, columns)
+          row_counts << images.length % columns unless (images.length % columns).zero?
+        end
+        tile_height = height / row_counts.length
+        image_offset = 0
+        row_counts.each_with_index do |count, row_index|
+          row = images.slice(image_offset, count)
+          tile_width = width / count
           row.each_with_index do |path, column_index|
             draw_image(pdf, path, column_index * tile_width,
               top - row_index * tile_height, tile_width, tile_height)
           end
+          image_offset += count
         end
-        draw_montage_separators(pdf, images, width, height, top, columns, rows)
+        draw_montage_separators(pdf, width, height, top, row_counts)
       end
     end
 
-    def draw_montage_separators(pdf, images, width, height, top, columns, rows)
-      row_height = height / rows
+    def draw_montage_separators(pdf, width, height, top, row_counts)
+      row_height = height / row_counts.length
       pdf.stroke_color "FFFFFF"
       pdf.line_width = 2
-      (1...rows).each do |row|
+      (1...row_counts.length).each do |row|
         pdf.stroke_horizontal_line 0, width, at: top - row * row_height
       end
-      images.each_slice(columns).with_index do |row, row_index|
-        tile_width = width / row.length
+      row_counts.each_with_index do |count, row_index|
+        tile_width = width / count
         tile_top = top - row_index * row_height
         tile_bottom = tile_top - row_height
-        (1...row.length).each do |column|
+        (1...count).each do |column|
           pdf.stroke_vertical_line tile_bottom, tile_top, at: column * tile_width
         end
       end
