@@ -8,6 +8,14 @@ seems to have issues lining up...) and calendar styling.
 
 Take the PDF then print it on your own printer using decent quality paper.
 
+## Sample output
+
+January 2027, generated with four winter photos from Unsplash:
+
+![Sample January 2027 calendar page](screenshots/january-2027.png)
+
+Sample photos: [winter forest](https://images.unsplash.com/photo-1483664852095-d6cc6870702d), [frost detail](https://images.unsplash.com/photo-1478265409131-1f65c88f965c), [snowy mountain range](https://images.unsplash.com/photo-1483921020237-2ff51e8e4b22), and [snowy peaks](https://images.unsplash.com/photo-1418985991508-e47386d96a71), all from [Unsplash](https://unsplash.com).
+
 ## Installation
 
 Install Ruby 4.0.10 and the project dependencies. An internet connection is required during setup.
